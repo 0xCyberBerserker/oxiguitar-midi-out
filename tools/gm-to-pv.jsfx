@@ -1,0 +1,36 @@
+desc:OxiGuitar | GM drums to Matt Halpern P V
+// Maps a General MIDI rock kit on channel 10 to the P V factory layout.
+tags:MIDI processing drum map
+in_pin:none
+out_pin:none
+
+@init
+// Zero marks an unused note.
+map = 0;
+map[35] = map[36] = 24; // Kick
+map[38] = map[40] = 26; // Snare
+map[41] = map[43] = 35; // Low floor tom
+map[45] = map[47] = 34; // Floor tom
+map[48] = map[50] = 33; // Rack tom
+map[42] = 43; // Closed hi-hat
+map[44] = 48; // Pedal hi-hat
+map[46] = 46; // Open hi-hat
+map[49] = 52; // Left crash
+map[57] = 54; // Right crash
+map[51] = map[59] = 62; // Ride bow
+map[53] = 61; // Ride bell
+map[52] = 65; // China
+map[55] = 73; // Splash
+
+@block
+while (midirecv(offset, status, data1, data2)) (
+  (status & 15) == 9 ? (
+    kind = status & 240;
+    kind == 128 || kind == 144 ? (
+      key = map[data1];
+      key > 0 ? midisend(offset, kind, key, data2);
+    ) : kind == 176 ? (
+      midisend(offset, kind, data1, data2);
+    );
+  );
+);

@@ -1,0 +1,32 @@
+[package]
+name = "oxiguitar-midi-out"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+description = "Live tablature playback from OxiGuitar to a Linux MIDI instrument"
+publish = false
+
+[lib]
+crate-type = ["lib"]
+
+[[bin]]
+name = "oxiguitar-midi-bridge"
+path = "src/bin/oxiguitar-midi-bridge.rs"
+required-features = ["bridge"]
+
+[features]
+oxp = []
+bridge = ["dep:signal-hook", "rustix/event", "rustix/process"]
+
+[dependencies]
+oxiguitar-plugin = { git = "https://github.com/mateusrdp/oxiguitar", rev = "16cd3df78b95c70b3ab8830c0e166269c93672ef" }
+rtrb = "0.4.1"
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+midir = "0.11"
+signal-hook = { version = "0.3", optional = true }
+rustix = { version = "1", features = ["net", "time"] }
+
+[lints.rust]
+unsafe_code = "deny"

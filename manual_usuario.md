@@ -1,0 +1,37 @@
+# User manual / Manual de uso
+
+## English
+
+If an older rustup installation shadows an up-to-date CachyOS system toolchain, build with `PATH="/usr/bin:$PATH" ./scripts/build.sh`. Opening the installed launcher does not require Cargo.
+
+**Practise with REAPER.** With a configured receiver, run `./scripts/open-flatpak.sh --reaper`. The launcher starts the MIDI port and connects REAPER. On a cold start, the empty practice project briefly runs its engine to load the samplers. Once REAPER is ready, OxiGuitar opens an original two-bar test score. The receiver can keep its empty transport running for instruments that need it. Press Space in OxiGuitar. Press Space again to pause, or Ctrl+Alt+Left to rewind. Open your own Guitar Pro tab with Ctrl+O, or pass its path after `--reaper`. The tab supplies the tempo. REAPER only needs input monitoring. With a configured backing item, Space in OxiGuitar also pauses or resumes the backing at normal speed. [Prepare a receiver](tools/reaper.md)
+
+| Launch option | MIDI source to connect to the DAW | When it appears |
+| --- | --- | --- |
+| Default | OxiGuitar MIDI Direct | Opening a score in the GUI. The CLI creates it when playback is prepared. |
+| `--bridge` | OxiGuitar MIDI Out | Before the editor opens. The port survives an editor restart. |
+| `--reaper` | OxiGuitar MIDI Out | The launcher also connects the prepared receiver and its stereo outputs. |
+
+**Articulations.** The default map sends each note, its velocity and its pitch wheel with a ±2-semitone range. Running `./scripts/install-flatpak.sh --metal-gtx` installs the METAL-GTX Lite map if you have no custom map. This map uses MIDI note 22 for palm mute, 29 for pseudo-legato and 97 for the ±12-semitone bend patch. Edit `~/.var/app/io.github.mateusrdp.OxiGuitar/data/midi-live/data/barcelonacity.midi-out/articulations.toml` and start a fresh playback to apply changes. Match the sampler's bend range to the map. Route each guitar channel to a separate sfizz instance. Notes outside a patch's recorded range need a compatible instrument. [Example map](examples/articulations.toml)
+
+**Routing and mixing.** Channels 1–9 and 11–16 allow up to 15 concurrent melodic voices. MIDI Out prefers the channel for each string, reuses free channels for overlapping instruments and skips excess simultaneous voices. Send channel 10 to the drum kit. Set `dedicated_bass = true` above `[keyswitches]` to reserve channel 16 for supported electric-bass programs. Route channel 16 to a bass instrument. This mode gives guitar 14 melodic channels and uses a ±2-semitone wheel for the monophonic bass part. OxiGuitar passes the guitar and percussion events before its audio mixer, so use the DAW for levels, mute and solo. The plugin produces silent local PCM. Use the DAW to record or export audio. The live GUI profile omits audio exporters, and the 0.29 CLI's audio export modes are rejected. The SDK cannot identify an offline render in a custom GUI profile with other exporters.
+
+**If Play is silent.** Check the source with `aseqdump -l`, the subscription with `pw-link -l`, then the input meter, sample library and stereo output in REAPER. If Flatpak cannot open ALSA Sequencer, launch with `--bridge` and reconnect the persistent port. This mode requires a systemd user session and an ALSA Sequencer device on the host. A malformed TOML reports the file and error when preparing an instrument. To end the session close both applications normally. To release the persistent port, run `systemctl --user stop oxiguitar-midi-out-bridge.service`. [Repeat the MIDI integration test](fixtures/README.md)
+
+## Español
+
+Si rustup selecciona una versión antigua y CachyOS ya dispone de Rust 1.99 o posterior, compila con `PATH="/usr/bin:$PATH" ./scripts/build.sh`. El lanzador instalado funciona sin Cargo.
+
+**Practicar con REAPER.** Si tienes el receptor configurado, ejecuta `./scripts/open-flatpak.sh --reaper`. El lanzador arranca el puerto MIDI y conecta REAPER. Al arrancar en frío, el proyecto vacío activa brevemente su motor para cargar los samplers. Cuando REAPER está listo, OxiGuitar abre una tablatura original de prueba de dos compases. El receptor puede seguir en Play con la sesión vacía para los instrumentos que lo necesiten. Pulsa Espacio en OxiGuitar para reproducir o pausar y Ctrl+Alt+Izquierda para volver al inicio. Usa Ctrl+O para abrir tu archivo Guitar Pro o pásale la ruta al lanzador después de `--reaper`. La tablatura marca el tempo. En REAPER basta con monitorizar la entrada. Con un acompañamiento configurado, Espacio en OxiGuitar también pausa o reanuda el audio de referencia a velocidad normal. [Preparar el receptor](tools/reaper.md)
+
+| Opción | Fuente MIDI que recibe el DAW | Cuándo aparece |
+| --- | --- | --- |
+| Por defecto | OxiGuitar MIDI Direct | Al abrir una partitura en la interfaz. La CLI lo crea al preparar la reproducción. |
+| `--bridge` | OxiGuitar MIDI Out | Antes de abrir el editor. El puerto sigue disponible al reiniciar OxiGuitar. |
+| `--reaper` | OxiGuitar MIDI Out | El lanzador conecta además el receptor preparado y sus salidas estéreo. |
+
+**Articulaciones.** El mapa predeterminado envía cada nota, su intensidad y su curva de pitch con un rango de ±2 semitonos. Ejecuta `./scripts/install-flatpak.sh --metal-gtx` para instalar el mapa de METAL-GTX Lite si aún no tienes un mapa propio. Usa la nota MIDI 22 para palm mute, la 29 para pseudo-legato y la 97 para el patch de bend de ±12 semitonos. Puedes editar `~/.var/app/io.github.mateusrdp.OxiGuitar/data/midi-live/data/barcelonacity.midi-out/articulations.toml`. Inicia otra reproducción para que se relea. El rango de bend debe coincidir con el sampler. Asigna cada canal de guitarra a una instancia de sfizz. Para notas fuera del rango grabado del patch hace falta un instrumento que las cubra. [Mapa de ejemplo](examples/articulations.toml)
+
+**Canales y mezcla.** Los canales 1–9 y 11–16 admiten hasta 15 voces melódicas simultáneas. El plugin prioriza el canal de cada cuerda, usa los libres cuando coinciden instrumentos y omite las voces que exceden el límite. La batería se envía por el canal 10. Añade `dedicated_bass = true` antes de `[keyswitches]` para reservar el canal 16 a los programas de bajo eléctrico compatibles. Asigna ese canal a tu instrumento de bajo. En este modo la guitarra dispone de 14 canales melódicos y el bajo monofónico usa un rango de bend de ±2 semitonos. OxiGuitar entrega las notas antes de su mezclador. Ajusta niveles, mute y solo en el DAW. La salida de audio local del plugin es silenciosa. Usa el DAW para grabar o exportar audio. El perfil gráfico de directo omite los exportadores y el plugin rechaza la exportación de audio de la CLI 0.29. El SDK carece de una señal que identifique el renderizado offline en un perfil gráfico personalizado con otros exportadores.
+
+**Si al pulsar Play hay silencio.** Comprueba el puerto con `aseqdump -l`, su conexión con `pw-link -l`, el medidor de entrada, la biblioteca del sampler y la salida estéreo de REAPER. Si el Flatpak no consigue abrir el secuenciador ALSA, usa `--bridge` y conecta el puerto persistente. Este modo necesita systemd de usuario y el secuenciador ALSA en el host. Un mapa TOML mal formado indica el archivo y el error al preparar el instrumento. Al acabar, cierra las dos aplicaciones. Para liberar el puerto persistente ejecuta `systemctl --user stop oxiguitar-midi-out-bridge.service`. [Repetir la prueba MIDI](fixtures/README.md)

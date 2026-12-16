@@ -1,0 +1,18 @@
+# METAL-GTX Lite.sfz, using MIDI note numbers (C4 = 60).
+# Numbers are the library's sw_last values. No samples are redistributed.
+# Send different guitar channels to separate sfizz instances for independent pitch wheels.
+bend_range_semitones = 12
+
+[keyswitches]
+normal = 19           # G0, alternating picked sustain
+downstroke = 17       # F0
+upstroke = 18         # F#0
+palm_mute = 22        # A#0, alternating mute
+palm_mute_down = 20   # G#0
+palm_mute_up = 21     # A0
+legato = 29           # F1, pseudo-legato
+natural_harmonic = 9  # A-1
+pinch_harmonic = 10   # A#-1
+bend = 97             # C#7, Sus_PBR12: +/-12 semitones
+vibrato = 97
+wide_vibrato = 97
