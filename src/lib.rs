@@ -21,13 +21,14 @@ use mapping::{Config, Mapper};
 use oxiguitar_plugin::api::{message::Prepare, realtime::RtEventKind};
 use oxiguitar_plugin::{Error, ErrorKind, Event, Host, Instrument, Level, Piece, Plugin, Renderer};
 use playback_clock::PlaybackClock;
-use transport::Transport;
+use transport::{PlaybackGate, Transport};
 
 /// SDK entry point for the external MIDI instrument.
 pub struct MidiOut {
     host: Host,
     backend: Backend,
     sync: Option<ScoreSync>,
+    playback: Option<Arc<PlaybackGate>>,
 }
 
 struct ScoreSync {
@@ -77,12 +78,21 @@ impl Plugin for MidiOut {
             host,
             backend,
             sync,
+            playback: (env::var("OXIGUITAR_MIDI_PLAYBACK_EVENTS").as_deref() == Ok("1"))
+                .then(|| Arc::new(PlaybackGate::default())),
         })
     }
 
     // Publish the port when the GUI opens a score, before the first downbeat.
     // The CLI uses prepare() directly. The plugin owns the port across edits.
     fn event(&self, event: &Event) {
+        if let Some(gate) = &self.playback {
+            match event {
+                Event::Playback(playback) => gate.update(playback.playing),
+                Event::ScoreOpened { .. } | Event::ScoreClosed => gate.update(false),
+                _ => {}
+            }
+        }
         if let Some(sync) = &self.sync {
             match event {
                 Event::ScoreOpened { .. } | Event::ScoreChanged { .. } => {
@@ -175,10 +185,11 @@ impl Instrument for MidiOut {
         let mapper =
             Mapper::new(prepare, &config).map_err(|why| Error::new(ErrorKind::Invalid, why))?;
         let transport = match self.backend {
-            Backend::Direct(ref slot) => {
-                port(slot).and_then(|port| Transport::direct(port, prepare.rate))
+            Backend::Direct(ref slot) => port(slot)
+                .and_then(|port| Transport::direct(port, prepare.rate, self.playback.clone())),
+            Backend::Bridge => {
+                Transport::open(&socket_path(&data), prepare.rate, self.playback.clone())
             }
-            Backend::Bridge => Transport::open(&socket_path(&data), prepare.rate),
         }
         .map_err(|why| Error::new(ErrorKind::Failed, why.to_string()))?;
         let clock = self.sync.as_ref().and_then(|sync| {
@@ -193,6 +204,7 @@ impl Instrument for MidiOut {
             mapper,
             transport,
             clock,
+            playback: self.playback.clone(),
         }))
     }
 }
@@ -201,11 +213,14 @@ struct Output {
     mapper: Mapper,
     transport: Transport,
     clock: Option<PlaybackClock>,
+    playback: Option<Arc<PlaybackGate>>,
 }
 
 impl Renderer for Output {
     fn render(&mut self, piece: &mut Piece<'_, '_>) {
-        if let Some(clock) = &self.clock {
+        if let Some(clock) = &self.clock
+            && self.playback.as_ref().is_none_or(|gate| gate.playing())
+        {
             clock.observe(piece);
         }
         if self.transport.needs_reset() {

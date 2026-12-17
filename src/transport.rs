@@ -23,8 +23,62 @@ const LATE_REANCHOR: Duration = Duration::from_millis(12);
 #[derive(Clone, Copy)]
 struct Event {
     epoch: u64,
+    playback_generation: u64,
     frame: u64,
     data: [u8; 3],
+}
+
+/// One atomic snapshot keeps the play flag and its generation consistent.
+/// Each Stop invalidates the previous performance, even if the worker has
+/// not yet observed it. The next Play admits notes rendered just before it.
+#[derive(Default)]
+pub(crate) struct PlaybackGate(AtomicU64);
+
+#[derive(Clone, Copy)]
+struct PlaybackSnapshot {
+    generation: u64,
+    playing: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Delivery {
+    Hold,
+    Send,
+    Discard,
+}
+
+impl PlaybackGate {
+    pub(crate) fn update(&self, playing: bool) {
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                ((current & 1 != 0) != playing).then(|| current.wrapping_add(1))
+            });
+    }
+
+    fn snapshot(&self) -> PlaybackSnapshot {
+        let value = self.0.load(Ordering::Acquire);
+        PlaybackSnapshot {
+            generation: value >> 1,
+            playing: value & 1 != 0,
+        }
+    }
+
+    pub(crate) fn playing(&self) -> bool {
+        self.snapshot().playing
+    }
+}
+
+impl PlaybackSnapshot {
+    fn delivery(self, generation: u64) -> Delivery {
+        if self.generation != generation {
+            Delivery::Discard
+        } else if self.playing {
+            Delivery::Send
+        } else {
+            Delivery::Hold
+        }
+    }
 }
 
 #[derive(Default)]
@@ -49,6 +103,8 @@ impl State {
 pub(crate) struct Transport {
     queue: Producer<Event>,
     state: Arc<State>,
+    playback: Option<Arc<PlaybackGate>>,
+    playback_generation: u64,
     worker: Option<JoinHandle<()>>,
     frame: u64,
     epoch: u64,
@@ -57,27 +113,57 @@ pub(crate) struct Transport {
 impl Transport {
     /// Called by the host while preparing, off the audio thread. An idle
     /// instrument never claims the bridge. The first message opens the session.
-    pub(crate) fn open(socket: &Path, sample_rate: u32) -> io::Result<Self> {
-        Self::start(Destination::Bridge(socket.to_owned()), sample_rate)
+    pub(crate) fn open(
+        socket: &Path,
+        sample_rate: u32,
+        playback: Option<Arc<PlaybackGate>>,
+    ) -> io::Result<Self> {
+        Self::start(
+            Destination::Bridge(socket.to_owned()),
+            sample_rate,
+            playback,
+        )
     }
 
-    pub(crate) fn direct(port: Arc<DirectPort>, sample_rate: u32) -> io::Result<Self> {
-        Self::start(Destination::Direct(port), sample_rate)
+    pub(crate) fn direct(
+        port: Arc<DirectPort>,
+        sample_rate: u32,
+        playback: Option<Arc<PlaybackGate>>,
+    ) -> io::Result<Self> {
+        Self::start(Destination::Direct(port), sample_rate, playback)
     }
 
-    fn start(destination: Destination, sample_rate: u32) -> io::Result<Self> {
+    fn start(
+        destination: Destination,
+        sample_rate: u32,
+        playback: Option<Arc<PlaybackGate>>,
+    ) -> io::Result<Self> {
         if sample_rate == 0 {
             return Err(io::Error::other("MIDI output needs a nonzero sample rate"));
         }
         let (queue, consumer) = RingBuffer::new(QUEUE_SIZE);
         let state = Arc::new(State::default());
         let worker_state = Arc::clone(&state);
+        let worker_playback = playback.clone();
+        let playback_generation = playback
+            .as_ref()
+            .map_or(0, |gate| gate.snapshot().generation);
         let worker = thread::Builder::new()
             .name("oxi-midi-out".into())
-            .spawn(move || dispatch(destination, consumer, worker_state, sample_rate))?;
+            .spawn(move || {
+                dispatch(
+                    destination,
+                    consumer,
+                    worker_state,
+                    worker_playback,
+                    sample_rate,
+                )
+            })?;
         Ok(Self {
             queue,
             state,
+            playback,
+            playback_generation,
             worker: Some(worker),
             frame: 0,
             epoch: 0,
@@ -90,7 +176,12 @@ impl Transport {
     #[inline]
     pub(crate) fn needs_reset(&mut self) -> bool {
         let epoch = self.state.epoch.load(Ordering::Acquire);
-        let reset = self.epoch != epoch;
+        let generation = self
+            .playback
+            .as_ref()
+            .map_or(0, |gate| gate.snapshot().generation);
+        let reset = self.epoch != epoch || self.playback_generation != generation;
+        self.playback_generation = generation;
         self.epoch = epoch;
         reset
     }
@@ -102,6 +193,7 @@ impl Transport {
         }
         let event = Event {
             epoch: self.epoch,
+            playback_generation: self.playback_generation,
             frame: self.frame.saturating_add(u64::from(offset_frames)),
             data,
         };
@@ -219,23 +311,41 @@ impl Clock {
     }
 }
 
-fn dispatch(destination: Destination, mut queue: Consumer<Event>, state: Arc<State>, rate: u32) {
+fn dispatch(
+    destination: Destination,
+    mut queue: Consumer<Event>,
+    state: Arc<State>,
+    playback: Option<Arc<PlaybackGate>>,
+    rate: u32,
+) {
     let mut socket: Option<Link> = None;
     let mut clock: Option<Clock> = None;
-    let mut pending = None;
+    let mut pending: Option<Event> = None;
     let mut epoch = 0;
+    let mut generation = playback
+        .as_ref()
+        .map_or(0, |gate| gate.snapshot().generation);
+    let mut pending_since = Instant::now();
     let mut reconnect = None;
     let mut last_io = Instant::now();
     let mut next_health = last_io + RETRY;
     while !state.closing.load(Ordering::Acquire) {
         let now = Instant::now();
         let current = state.epoch.load(Ordering::Acquire);
-        if current != epoch {
+        let latest_generation = playback
+            .as_ref()
+            .map_or(0, |gate| gate.snapshot().generation);
+        if current != epoch || latest_generation != generation {
             // EOF at the bridge terminates any notes we already sent.
             socket = None;
             clock = None;
-            pending = None;
+            if current != epoch
+                || pending.is_some_and(|event| event.playback_generation != latest_generation)
+            {
+                pending = None;
+            }
             epoch = current;
+            generation = latest_generation;
         }
         if now >= next_health {
             if socket.as_mut().is_some_and(Link::disconnected) {
@@ -269,6 +379,7 @@ fn dispatch(destination: Destination, mut queue: Consumer<Event>, state: Arc<Sta
         }
         if pending.is_none() {
             pending = queue.pop().ok();
+            pending_since = now;
         }
         let Some(event) = pending else {
             let delay = if now.duration_since(last_io) > RETRY {
@@ -295,6 +406,27 @@ fn dispatch(destination: Destination, mut queue: Consumer<Event>, state: Arc<Sta
             // entire generation, including queued Note Ons from before the stall.
             state.invalidate(epoch);
             continue;
+        }
+        if let Some(gate) = &playback {
+            let live = gate.snapshot();
+            if live.generation != generation {
+                continue;
+            }
+            match live.delivery(event.playback_generation) {
+                Delivery::Discard => {
+                    pending = None;
+                    continue;
+                }
+                Delivery::Hold => {
+                    if now.duration_since(pending_since) >= Duration::from_millis(MAX_AGE_MS) {
+                        state.invalidate(epoch);
+                    } else {
+                        thread::sleep(POLL);
+                    }
+                    continue;
+                }
+                Delivery::Send => {}
+            }
         }
         if socket.is_none() {
             if event.data == RELEASE {
@@ -343,6 +475,11 @@ fn dispatch(destination: Destination, mut queue: Consumer<Event>, state: Arc<Sta
             thread::sleep(remaining.min(POLL));
             continue;
         }
+        if playback.as_ref().is_some_and(|gate| {
+            gate.snapshot().delivery(event.playback_generation) != Delivery::Send
+        }) {
+            continue;
+        }
         if let Some(link) = socket.as_mut()
             && link.send(event.data).is_err()
         {
@@ -374,11 +511,35 @@ mod tests {
     }
 
     #[test]
+    fn playback_gate_holds_startup_notes_and_discards_the_stopped_generation() {
+        let gate = PlaybackGate::default();
+        let initial = gate.snapshot();
+        assert_eq!(initial.delivery(initial.generation), Delivery::Hold);
+        gate.update(true);
+        assert_eq!(gate.snapshot().delivery(initial.generation), Delivery::Send);
+        gate.update(true);
+        assert_eq!(gate.snapshot().delivery(initial.generation), Delivery::Send);
+        gate.update(false);
+        let stopped = gate.snapshot();
+        assert_eq!(stopped.delivery(initial.generation), Delivery::Discard);
+        assert_eq!(stopped.delivery(stopped.generation), Delivery::Hold);
+        gate.update(false);
+        gate.update(true);
+        assert_eq!(gate.snapshot().delivery(stopped.generation), Delivery::Send);
+        assert_eq!(
+            gate.snapshot().delivery(initial.generation),
+            Delivery::Discard
+        );
+    }
+
+    #[test]
     fn full_ring_suppresses_the_rest_of_a_broken_batch() {
         let (queue, mut consumer) = RingBuffer::new(1);
         let mut transport = Transport {
             queue,
             state: Arc::new(State::default()),
+            playback: None,
+            playback_generation: 0,
             worker: None,
             frame: 17,
             epoch: 0,
@@ -409,7 +570,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let path = env::temp_dir().join(format!("oxi-midi-{}-{unique}.sock", process::id()));
-        let mut transport = Transport::open(&path, 48_000).unwrap();
+        let mut transport = Transport::open(&path, 48_000, None).unwrap();
         fn wait_reset(transport: &mut Transport) {
             let end = Instant::now() + Duration::from_secs(3);
             while !transport.needs_reset() {

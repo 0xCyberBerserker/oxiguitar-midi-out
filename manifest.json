@@ -6,7 +6,7 @@
   "description": "Plays fretted instruments and drums through a Linux MIDI port. / Envía las pistas de cuerda con trastes y batería a un puerto MIDI de Linux.",
   "authors": ["OxiGuitar MIDI Out contributors"],
   "license": "GPL-3.0-or-later",
-  "events": ["score"],
+  "events": ["score", "playback"],
   "instruments": [
     { "id": "midi-out", "name": "MIDI Out", "plays": ["fretted", "drums"] }
   ]
