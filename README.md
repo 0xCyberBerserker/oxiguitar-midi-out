@@ -16,7 +16,7 @@ The installable package is `dist/oxiguitar-midi-out.oxp`. Connect **OxiGuitar MI
 
 On CachyOS with the official OxiGuitar 0.29.3 Flatpak, the PulseAudio socket permission exposes `/dev/snd/seq` to the app. Direct ALSA needs read and write access to that device. If the device is unavailable in your sandbox, use `--bridge` with the host ALSA sequencer.
 
-On an OxiGuitar build with playback events and the export barrier from [PR #425](https://github.com/mateusrdp/oxiguitar/pull/425), set `OXIGUITAR_MIDI_PLAYBACK_EVENTS=1` when launching the desktop app to test live-only MIDI. Leave this unset on older builds and when using the CLI. Tracks assigned to MIDI Out are silent in audio exports. Keep using the REAPER backing script for score sync.
+On an OxiGuitar build with playback events and the export barrier from [PR #425](https://github.com/mateusrdp/oxiguitar/pull/425), the Flatpak launcher enables live-only MIDI automatically from 0.29.4. For a manually launched desktop build, set `OXIGUITAR_MIDI_PLAYBACK_EVENTS=1`. Leave this unset on older builds and when using the CLI. Tracks assigned to MIDI Out are silent in audio exports. Keep using the REAPER backing script for score sync.
 
 ## Español
 
@@ -28,7 +28,7 @@ El paquete instalable es `dist/oxiguitar-midi-out.oxp`. Conecta **OxiGuitar MIDI
 
 En CachyOS, el permiso del socket de PulseAudio del Flatpak oficial de OxiGuitar 0.29.3 expone `/dev/snd/seq` a la aplicación. La salida ALSA directa necesita acceso de lectura y escritura a ese dispositivo. Si el dispositivo no está disponible en el sandbox, usa `--bridge` con el secuenciador ALSA del equipo.
 
-En una compilación de OxiGuitar con los eventos de reproducción y la espera antes de exportar del [PR #425](https://github.com/mateusrdp/oxiguitar/pull/425), define `OXIGUITAR_MIDI_PLAYBACK_EVENTS=1` al abrir la aplicación de escritorio para probar el MIDI solo en directo. Déjalo sin definir en versiones anteriores y al usar la CLI. Las pistas asignadas a MIDI Out quedan en silencio al exportar audio. Conserva el script de acompañamiento de REAPER para sincronizar la partitura.
+En una compilación de OxiGuitar con los eventos de reproducción y la espera antes de exportar del [PR #425](https://github.com/mateusrdp/oxiguitar/pull/425), el lanzador Flatpak activa automáticamente el MIDI solo en directo desde la versión 0.29.4. Si abres la aplicación de escritorio manualmente, define `OXIGUITAR_MIDI_PLAYBACK_EVENTS=1`. Déjalo sin definir en versiones anteriores y al usar la CLI. Las pistas asignadas a MIDI Out quedan en silencio al exportar audio. Conserva el script de acompañamiento de REAPER para sincronizar la partitura.
 
 [OxiGuitar 0.29.0](https://github.com/mateusrdp/oxiguitar/releases/tag/v0.29.0) · [SDK 3.3](https://github.com/mateusrdp/oxiguitar/blob/v0.29.0/crates/oxiguitar-plugin-api/src/realtime.rs)
 

@@ -18,7 +18,7 @@ flowchart LR
   ALSA -->|channel 10| Drums[Drum sampler]
 ```
 
-Per-string channels isolate the pitch wheels, keyswitches and releases of simultaneously sounding voices. The drum channel bypasses guitar articulations. The plugin receives the score before the host's track mix. Audio latency depends on the OxiGuitar and DAW buffers, scheduling and instrument processing. The SDK supplies neither track mixer state nor a live/offline flag.
+Per-string channels isolate the pitch wheels, keyswitches and releases of simultaneously sounding voices. The drum channel bypasses guitar articulations. The plugin receives the score before the host's track mix. Audio latency depends on the OxiGuitar and DAW buffers, scheduling and instrument processing. The SDK supplies no track mixer state. OxiGuitar 0.29.4 delivers Playback events before starting an audio export. The optional gate holds early live notes for the Play event and invalidates queued notes on Stop; the renderer clock continues to drive REAPER backing synchronization.
 
 ## Español
 
@@ -26,4 +26,4 @@ OxiGuitar 0.29.0 elige el primer instrumento compatible con cada pista. El perfi
 
 El hilo MIDI programa los mensajes a partir de la frecuencia de muestreo. En modo directo, midir publica un puerto virtual ALSA Sequencer en cuanto la interfaz abre una partitura. En modo puente, el hilo envía mensajes con marca temporal por un socket Unix privado. El proceso auxiliar comprueba su antigüedad y mantiene un puerto estable en el host. PipeWire puede entregar ambas salidas a aplicaciones JACK. Si se llena la cola o se interrumpe la conexión, se descartan los mensajes caducados. La sesión activa libera sus notas al detenerse, perder la conexión o ceder la salida a otro renderer.
 
-Los canales por cuerda independizan bends, keyswitches y finales de nota. La batería conserva su propio canal. OxiGuitar entrega las notas antes de mezclar sus pistas. La latencia depende de los búferes del editor y del DAW, de la planificación del sistema y del procesamiento de los instrumentos. El SDK carece de información sobre el mezclador de pistas y el renderizado offline.
+Los canales por cuerda independizan bends, keyswitches y finales de nota. La batería conserva su propio canal. OxiGuitar entrega las notas antes de mezclar sus pistas. La latencia depende de los búferes del editor y del DAW, de la planificación del sistema y del procesamiento de los instrumentos. El SDK carece de información sobre el mezclador de pistas. OxiGuitar 0.29.4 entrega los eventos Playback antes de comenzar la exportación de audio. El control opcional retiene las primeras notas hasta recibir Play e invalida las notas en cola al recibir Stop. El reloj del renderizador sigue sincronizando el acompañamiento en REAPER.

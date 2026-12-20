@@ -25,6 +25,15 @@ if [[ ! -r "$profile/plugins/oxiguitar-midi-out.oxp" ]]; then
 fi
 score=()
 sync_args=()
+playback_args=()
+# OxiGuitar 0.29.4 ships the Playback events and export barrier. Older
+# releases keep the legacy behavior unless explicitly opted in.
+version=$(LC_ALL=C flatpak info "$app" | awk '$1 == "Version:" { print $2 }')
+if [[ -v OXIGUITAR_MIDI_PLAYBACK_EVENTS ]]; then
+    playback_args+=(--env="OXIGUITAR_MIDI_PLAYBACK_EVENTS=$OXIGUITAR_MIDI_PLAYBACK_EVENTS")
+elif [[ -n "$version" ]] && printf '%s\n' 0.29.4 "$version" | sort -V -C; then
+    playback_args+=(--env=OXIGUITAR_MIDI_PLAYBACK_EVENTS=1)
+fi
 if "$receiver" && [[ -r "$share_dir/reaper/backing-score" ]]; then
     mapfile -t backing < "$share_dir/reaper/backing-score"
     if (( ${#backing[@]} == 3 )) && [[ -r "${backing[0]}" ]]; then
@@ -62,5 +71,5 @@ if "$receiver"; then
     OXI_MIDI_PORT_NAME='OxiGuitar MIDI Out' "$share_dir/tools/reaper-receiver.sh"
 fi
 exec flatpak run --env=OXIGUITAR_HOME="$profile" --env=OXIGUITAR_MIDI_BACKEND="$backend" \
-    "${sync_args[@]}" \
+    "${sync_args[@]}" "${playback_args[@]}" \
     --file-forwarding "$app" "${score[@]}"
